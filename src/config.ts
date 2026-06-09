@@ -7,6 +7,8 @@ export interface Config {
   targetRepoPath: string;
   targetRepoSlug: string;   // "owner/repo"
   planningGlob: string;
+  anthropicBaseUrl?: string;
+  model: string;
 }
 
 const REQUIRED = [
@@ -26,5 +28,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     targetRepoPath: env.TARGET_REPO_PATH!,
     targetRepoSlug: env.TARGET_REPO_SLUG!,
     planningGlob: env.PLANNING_GLOB ?? "product/planning/**",
+    anthropicBaseUrl: env.ANTHROPIC_BASE_URL || undefined,
+    model: env.MODEL ?? "claude-opus-4-8",
   };
 }

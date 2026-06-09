@@ -8,6 +8,8 @@ const res = await runTurn({
   prompt,
   cwd: cfg.targetRepoPath,
   apiKey: cfg.anthropicApiKey,
+  model: cfg.model,
+  baseUrl: cfg.anthropicBaseUrl,
   handlers: {
     onText: async (t) => console.log("[assistant]", t),
     onAsk: async (qs) => {

@@ -28,6 +28,18 @@ bun run smoke:agent "기획문서 목록을 알려줘"   # Agent SDK 라이브 �
 bun run start                  # Slack 봇 가동 (Socket Mode)
 ```
 
+## OpenRouter로 모델 라우팅
+
+Agent SDK는 OpenRouter의 Anthropic 호환 엔드포인트로 그대로 붙는다(프록시 불필요).
+.env.local에 아래를 설정하면 OpenRouter 경유로 동작한다:
+
+- `ANTHROPIC_BASE_URL=https://openrouter.ai/api`
+- `ANTHROPIC_API_KEY=<OpenRouter API 키>` (OpenRouter bearer 토큰으로 전달됨; 코드가 ANTHROPIC_AUTH_TOKEN으로 매핑)
+- `MODEL=anthropic/claude-opus-4.8`
+
+비워두면 기존처럼 Anthropic 직결(`MODEL` 기본값 `claude-opus-4-8`)로 동작한다.
+이전에 Anthropic 계정으로 Claude Code 로그인 이력이 있으면 OpenRouter 사용 시 캐시 세션 충돌이 날 수 있다.
+
 ## 흐름
 
 어시스턴트 패널의 추천 프롬프트(또는 스레드에 `/plan-*` 입력)로 진입한다. 추천 프롬프트는 슬래시 텍스트를 메시지로 보내므로, `userMessage`에서 라우팅된다.

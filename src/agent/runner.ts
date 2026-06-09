@@ -17,10 +17,21 @@ export async function runTurn(opts: {
   cwd: string;
   resume?: string | null;
   apiKey: string;
+  model: string;
+  baseUrl?: string;
   handlers: RunHandlers;
 }): Promise<RunResult> {
   let sessionId: string | null = opts.resume ?? null;
   let finalText = "";
+
+  const subprocessEnv: Record<string, string | undefined> = { ...process.env };
+  if (opts.baseUrl) {
+    subprocessEnv.ANTHROPIC_BASE_URL = opts.baseUrl;
+    subprocessEnv.ANTHROPIC_AUTH_TOKEN = opts.apiKey;
+    delete subprocessEnv.ANTHROPIC_API_KEY; // both-set → 401
+  } else {
+    subprocessEnv.ANTHROPIC_API_KEY = opts.apiKey;
+  }
 
   for await (const msg of query({
     prompt: opts.prompt,
@@ -30,13 +41,13 @@ export async function runTurn(opts: {
       settingSources: ["project"],
       skills: "all",
       permissionMode: "acceptEdits",
-      model: "claude-opus-4-8",
+      model: opts.model,
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
         append: ORCHESTRATION_RULES,
       },
-      env: { ...process.env, ANTHROPIC_API_KEY: opts.apiKey },
+      env: subprocessEnv,
       canUseTool: async (toolName: string, input: Record<string, unknown>) => {
         const decision = classifyTool(toolName, input);
         if (decision.kind === "deny") {

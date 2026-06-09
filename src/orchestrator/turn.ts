@@ -10,7 +10,8 @@ export async function runThreadTurn(deps: {
   const wtPath = existing?.worktreePath ?? (await deps.repo.createWorktree(`plan/${threadTs}`)).path;
   const baseSha = existing?.baseSha ?? (await deps.repo.headSha());
   const res = await runTurn({
-    prompt, cwd: wtPath, resume: existing?.sessionId ?? null, apiKey: deps.cfg.anthropicApiKey, handlers,
+    prompt, cwd: wtPath, resume: existing?.sessionId ?? null, apiKey: deps.cfg.anthropicApiKey,
+    model: deps.cfg.model, baseUrl: deps.cfg.anthropicBaseUrl, handlers,
   });
   deps.store.upsertThread({
     threadTs, sessionId: res.sessionId, worktreePath: wtPath, flow: flowOverride ?? existing?.flow ?? "new", baseSha,
