@@ -26,5 +26,13 @@ app.action("answer_option", async ({ ack, body, action }) => {
   pending.resolve(threadTs, { answer: label });
 });
 
+app.command("/plan-issue", async ({ ack, body, client }) => {
+  await ack();
+  await client.chat.postMessage({
+    channel: (body as any).channel_id,
+    text: "변경 요청을 설명해 주세요. 정리되면 이슈로 등록합니다. (BMAD가 충돌·고려사항을 검토하며 되물을 수 있어요)",
+  });
+});
+
 await app.start();
 console.log("⚡️ bmad-slack-orchestrator 가동 (Socket Mode)");
