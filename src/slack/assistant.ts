@@ -3,8 +3,10 @@ import type { SessionStore } from "../session/db";
 import type { GitRepo } from "../git/worktree";
 import { runTurn } from "../agent/runner";
 import type { Config } from "../config";
+import { questionBlocks } from "./blocks";
+import type { PendingAnswers } from "./interaction";
 
-export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: Config }) {
+export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: Config; pending: PendingAnswers }) {
   return new Assistant({
     threadStarted: async ({ saveThreadContext, setSuggestedPrompts }) => {
       await saveThreadContext();
@@ -21,6 +23,10 @@ export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: 
     userMessage: async ({ message, say, setStatus }) => {
       const msg = message as any;
       const threadTs: string = msg.thread_ts ?? msg.ts ?? "";
+      if (deps.pending.has(threadTs)) {
+        deps.pending.resolve(threadTs, { answer: (message as any).text ?? "" });
+        return;
+      }
       const existing = deps.store.getThread(threadTs);
       await setStatus("BMAD가 검토 중…");
       const wtPath =
@@ -36,7 +42,16 @@ export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: 
           onText: async (t) => {
             await say(t);
           },
-          onAsk: async () => ({}),
+          onAsk: async (questions: any) => {
+            const q = (questions?.[0]) ?? { question: "결정이 필요합니다", options: [] };
+            const options = (q.options ?? []).map((o: any) => ({ label: o.label, value: o.label }));
+            if (options.length) {
+              await say({ blocks: questionBlocks(q.question, options), text: q.question });
+            } else {
+              await say(`❓ ${q.question}\n(이 스레드에 자유롭게 답해 주세요)`);
+            }
+            return deps.pending.register(threadTs);
+          },
         },
       });
       deps.store.upsertThread({
