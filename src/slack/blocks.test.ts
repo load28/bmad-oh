@@ -1,0 +1,25 @@
+import { test, expect } from "bun:test";
+import { issueMultiSelectBlocks, approvalBlocks, questionBlocks } from "./blocks";
+
+test("이슈 멀티셀렉트는 각 이슈를 옵션으로 만든다", () => {
+  const b = issueMultiSelectBlocks([{ number: 7, title: "A", body: "" }, { number: 9, title: "B", body: "" }]);
+  const json = JSON.stringify(b);
+  expect(json).toContain("#7 A");
+  expect(json).toContain("#9 B");
+  expect(json).toContain("issue_multi_select");
+});
+
+test("승인 블록은 approve/reject 버튼을 가진다", () => {
+  const json = JSON.stringify(approvalBlocks("diff 요약"));
+  expect(json).toContain("pr_approve");
+  expect(json).toContain("pr_reject");
+  expect(json).toContain("diff 요약");
+});
+
+test("옵션 있는 질문은 버튼들로 렌더된다", () => {
+  const b = questionBlocks("어떤 방향?", [{ label: "A안", value: "a" }, { label: "B안", value: "b" }]);
+  const json = JSON.stringify(b);
+  expect(json).toContain("어떤 방향?");
+  expect(json).toContain("A안");
+  expect(json).toContain("answer_option");
+});
