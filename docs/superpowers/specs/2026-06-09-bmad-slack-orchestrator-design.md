@@ -24,7 +24,8 @@ PM과 이해관계자가 Slack에서 대화하는 것만으로, 특정 레포의
 |---|---|---|
 | 실행 엔진 | **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`) | Claude Code 엔진을 라이브러리로 그대로 사용. 스킬 로딩·세션 resume·`canUseTool`·권한모드 지원 (✅ code.claude.com/docs/agent-sdk) |
 | BMAD | 대상 레포의 `.claude/skills/bmad-*` (v6, 순수 스킬) + `_bmad/` | 재구현 없이 그대로 로드 |
-| 대상 레포 | 고정 단일 레포 (`TARGET_REPO`) | MVP |
+| 대상 레포 | 고정 단일 레포, **오케스트레이터는 레포 비종속** (`TARGET_REPO_PATH` 주입) | MVP. BMAD는 사용자가 그 레포에 `npx bmad-method install`로 설치 |
+| Slack UI | **Assistant 패널**(`assistant.threads`) + **추천 프롬프트**(`setSuggestedPrompts`) 1차 surface | 스크린샷의 사이드 패널 UX |
 | 이슈/PR 백엔드 | **GitHub** (Issues + PR), Octokit | 표준 |
 | Slack 연결 | **Socket Mode + 로컬 실행** | 공개 URL 불필요, 프로토타이핑 최적 |
 | 런타임 | **TypeScript + Bun** | 선호 스택, Bolt·Agent SDK 모두 지원 |
@@ -117,7 +118,9 @@ for await (const msg of query({
 
 ## 5. 핵심 플로우
 
-전 커맨드는 Slack Assistant 스레드 안에서 동작하며, **선택 가능한 입력은 Block Kit UI를 우선 사용한다.**
+1차 surface는 **Slack Assistant 패널**이다. 사용자가 앱(어시스턴트)을 열면 전용 사이드 스레드가 뜨고, `setSuggestedPrompts`로 진입 액션(신규 기획 / 이슈 올리기 / 열린 이슈 / PR 만들기)을 **추천 프롬프트 버튼**으로 제시한다. 슬래시 커맨드(`/plan-*`)는 동일 동작의 보조 진입점이다. 전 플로우는 이 어시스턴트 스레드 안에서 진행되며, **선택 가능한 입력은 Block Kit UI(버튼/셀렉트/모달)를 우선 사용한다.**
+
+> 대상 레포는 `TARGET_REPO_PATH`로 주입받으며 오케스트레이터는 그 레포에 무엇이 설치됐는지 가정하지 않는다 — `.claude/skills/bmad-*`가 있으면 로드한다. BMAD 설치는 사용자가 해당 레포에서 `npx bmad-method install`로 수행한다(오케스트레이터 책임 아님).
 
 ### 5.1 `/plan-new` — 신규 기획 생성 (PM)
 1. 모달로 문서 종류·제목 입력.
