@@ -31,4 +31,7 @@ export class GitRepo {
     await $`git -C ${this.repoPath} worktree add -q -b ${branch} ${path}`.quiet();
     return new Worktree(path, branch, this.repoPath);
   }
+  async push(branch: string): Promise<void> {
+    await $`git -C ${this.repoPath} push -u origin ${branch}`.quiet();
+  }
 }

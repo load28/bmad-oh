@@ -1,10 +1,10 @@
 import { Assistant } from "@slack/bolt";
 import type { SessionStore } from "../session/db";
 import type { GitRepo } from "../git/worktree";
-import { runTurn } from "../agent/runner";
 import type { Config } from "../config";
 import { questionBlocks } from "./blocks";
 import type { PendingAnswers } from "./interaction";
+import { runThreadTurn } from "../orchestrator/turn";
 
 export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: Config; pending: PendingAnswers }) {
   return new Assistant({
@@ -27,18 +27,12 @@ export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: 
         deps.pending.resolve(threadTs, { answer: (message as any).text ?? "" });
         return;
       }
-      const existing = deps.store.getThread(threadTs);
       await setStatus("BMAD가 검토 중…");
-      const wtPath =
-        existing?.worktreePath ??
-        (await deps.repo.createWorktree(`plan/${threadTs}`)).path;
-      const baseSha = existing?.baseSha ?? (await deps.repo.headSha());
-      const res = await runTurn({
-        prompt: msg.text ?? "",
-        cwd: wtPath,
-        resume: existing?.sessionId ?? null,
-        apiKey: deps.cfg.anthropicApiKey,
-        handlers: {
+      await runThreadTurn(
+        { store: deps.store, repo: deps.repo, cfg: deps.cfg },
+        threadTs,
+        msg.text ?? "",
+        {
           onText: async (t) => {
             await say(t);
           },
@@ -53,14 +47,7 @@ export function buildAssistant(deps: { store: SessionStore; repo: GitRepo; cfg: 
             return deps.pending.register(threadTs);
           },
         },
-      });
-      deps.store.upsertThread({
-        threadTs,
-        sessionId: res.sessionId,
-        worktreePath: wtPath,
-        flow: "new",
-        baseSha,
-      });
+      );
     },
   });
 }

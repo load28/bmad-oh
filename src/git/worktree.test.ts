@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { GitRepo } from "./worktree";
 
+
 async function makeRepo(): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "gitfix-"));
   await $`git -C ${dir} init -q`;
@@ -42,5 +43,19 @@ test("worktree에서 커밋하면 그 브랜치에만 반영된다", async () =>
   expect(log.split("\n").length).toBe(2);
   const mainLog = (await $`git -C ${repo} log --oneline`.text()).trim();
   expect(mainLog.split("\n").length).toBe(1);
+  await wt.remove();
+});
+
+test("push는 worktree 브랜치를 origin에 올린다", async () => {
+  const bare = mkdtempSync(join(tmpdir(), "bare-"));
+  await $`git -C ${bare} init --bare -q`;
+  const g = new GitRepo(repo);
+  await $`git -C ${repo} remote add origin ${bare}`;
+  const wt = await g.createWorktree("plan/push1");
+  writeFileSync(join(wt.path, "doc.md"), "pushed\n");
+  await wt.commitAll("edit");
+  await g.push("plan/push1");
+  const refs = (await $`git -C ${bare} branch --list plan/push1`.text()).trim();
+  expect(refs).toContain("plan/push1");
   await wt.remove();
 });
