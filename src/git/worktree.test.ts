@@ -87,3 +87,16 @@ test("currentDiff: 작업트리 변경분을 반환", async () => {
   expect(d).toContain("v2");
   await wt.remove();
 });
+
+test("listFiles는 pathspec 하위 추적 파일을 반환한다", async () => {
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(join(repo, "product/planning"), { recursive: true });
+  writeFileSync(join(repo, "product/planning/prd.md"), "x\n");
+  writeFileSync(join(repo, "product/planning/ux.md"), "y\n");
+  await $`git -C ${repo} add -A`;
+  await $`git -C ${repo} commit -qm docs`;
+  const g = new GitRepo(repo);
+  const files = await g.listFiles("product/planning");
+  expect(files).toContain("product/planning/prd.md");
+  expect(files).toContain("product/planning/ux.md");
+});

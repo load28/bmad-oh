@@ -46,4 +46,9 @@ export class GitRepo {
   async push(branch: string): Promise<void> {
     await $`git -C ${this.repoPath} push -u origin ${branch}`.quiet();
   }
+  /** pathspec 하위의 추적되는 파일 경로 목록. */
+  async listFiles(pathspec: string): Promise<string[]> {
+    const out = (await $`git -C ${this.repoPath} ls-files ${pathspec}`.text()).trim();
+    return out ? out.split("\n") : [];
+  }
 }

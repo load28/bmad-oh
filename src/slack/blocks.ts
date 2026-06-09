@@ -36,6 +36,16 @@ export function approvalBlocks(diffSummary: string) {
   ];
 }
 
+export function issueDraftBlocks() {
+  return [
+    { type: "section", text: { type: "mrkdwn", text: "위 내용을 *이슈로 등록*할까요?" } },
+    { type: "actions", elements: [
+      { type: "button", action_id: "issue_register", text: { type: "plain_text", text: "이슈로 등록" }, style: "primary" },
+      { type: "button", action_id: "issue_cancel", text: { type: "plain_text", text: "취소" }, style: "danger" },
+    ]},
+  ];
+}
+
 export function questionBlocks(question: string, options: QuestionOption[]) {
   return [
     { type: "section", text: { type: "mrkdwn", text: `*${question}*` } },

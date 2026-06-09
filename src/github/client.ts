@@ -1,6 +1,6 @@
 import { Octokit } from "@octokit/rest";
 
-export interface Issue { number: number; title: string; body: string; }
+export interface Issue { number: number; title: string; body: string; url?: string; }
 export interface PullRequest { number: number; url: string; body: string; }
 export interface CreatePrInput {
   title: string; body: string; head: string; base: string; closesIssues: number[];
@@ -38,11 +38,11 @@ export class OctokitGitHub implements GitHubPort {
   }
   async createIssue(title: string, body: string): Promise<Issue> {
     const r = await this.octo.issues.create({ owner: this.owner, repo: this.repo, title, body });
-    return { number: r.data.number, title: r.data.title, body: r.data.body ?? "" };
+    return { number: r.data.number, title: r.data.title, body: r.data.body ?? "", url: r.data.html_url };
   }
   async listOpenIssues(): Promise<Issue[]> {
     const r = await this.octo.issues.listForRepo({ owner: this.owner, repo: this.repo, state: "open" });
-    return r.data.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, body: i.body ?? "" }));
+    return r.data.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, body: i.body ?? "", url: i.html_url }));
   }
   async createPullRequest(input: CreatePrInput): Promise<PullRequest> {
     const body = withCloses(input.body, input.closesIssues);

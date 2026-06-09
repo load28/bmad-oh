@@ -1,6 +1,7 @@
 import { App } from "@slack/bolt";
 import { loadConfig } from "../config";
 import { openDb, SessionStore } from "../session/db";
+import type { Flow } from "../session/db";
 import { GitRepo, Worktree } from "../git/worktree";
 import { buildAssistant } from "./assistant";
 import { PendingAnswers } from "./interaction";
@@ -8,7 +9,7 @@ import { issueMultiSelectBlocks, approvalBlocks } from "./blocks";
 import { OctokitGitHub } from "../github/client";
 import { buildFollowupContext } from "../orchestrator/followup";
 import { diffSince } from "../git/diff";
-import { buildPrInput } from "../orchestrator/flows";
+import { buildPrInput, computePins, pinsToIssueFooter, draftToIssue, globToPathspec } from "../orchestrator/flows";
 import { runThreadTurn } from "../orchestrator/turn";
 
 const cfg = loadConfig();
@@ -19,6 +20,10 @@ const pending = new PendingAnswers();
 const [owner, repoName] = cfg.targetRepoSlug.split("/");
 const gh = new OctokitGitHub(cfg.githubToken, owner, repoName);
 
+const drafts = new Map<string, string>();
+const nextFlow = new Map<string, Flow>();
+const prFollowup = new Map<string, string>();
+
 const app = new App({
   token: cfg.slackBotToken,
   appToken: cfg.slackAppToken,
@@ -26,7 +31,7 @@ const app = new App({
   socketMode: true,
 });
 
-app.assistant(buildAssistant({ store, repo, cfg, pending }));
+app.assistant(buildAssistant({ store, repo, cfg, pending, gh, drafts, nextFlow }));
 
 app.action("answer_option", async ({ ack, body, action }) => {
   await ack();
@@ -75,6 +80,7 @@ app.action("issue_select_confirm", async ({ ack, body, client }) => {
   store.setPrIssues(threadTs, selected);
   const issuesWithPins = selected.map((n) => ({ issueNumber: n, pins: store.getIssuePins(n) }));
   const ctx = await buildFollowupContext(cfg.targetRepoPath, issuesWithPins, diffSince);
+  prFollowup.set(threadTs, ctx.text);
   await client.chat.postMessage({
     channel, thread_ts: threadTs,
     text: ctx.hasChanges ? "기준 이후 문서가 변경되어 최신 버전으로 재검토합니다…" : "선택한 이슈를 검토합니다…",
@@ -113,7 +119,7 @@ app.action("pr_approve", async ({ ack, body, client }) => {
   await repo.push(branch);
   const selected = store.getPrIssues(threadTs);
   const pr = await gh.createPullRequest(
-    buildPrInput({ branch, base: "main", selectedIssues: selected, summary: "기획 변경", followupNote: "" }),
+    buildPrInput({ branch, base: "main", selectedIssues: selected, summary: "기획 변경", followupNote: prFollowup.get(threadTs) ?? "" }),
   );
   await client.chat.postMessage({ channel, thread_ts: threadTs, text: `✅ PR 생성: ${pr.url}` });
 });
@@ -123,6 +129,28 @@ app.action("pr_reject", async ({ ack, body, client }) => {
   const b = body as any;
   const threadTs = b.message?.thread_ts ?? b.message?.ts;
   await client.chat.postMessage({ channel: b.channel.id, thread_ts: threadTs, text: "취소했습니다." });
+});
+
+app.action("issue_register", async ({ ack, body, client }) => {
+  await ack();
+  const b = body as any;
+  const threadTs = b.message?.thread_ts ?? b.message?.ts;
+  const channel = b.channel.id;
+  const draft = drafts.get(threadTs);
+  if (!draft) { await client.chat.postMessage({ channel, thread_ts: threadTs, text: "등록할 초안이 없습니다." }); return; }
+  const docs = await repo.listFiles(globToPathspec(cfg.planningGlob));
+  const pins = await computePins(docs, () => repo.headSha());
+  const { title, body: issueBody } = draftToIssue(draft);
+  const issue = await gh.createIssue(title, issueBody + pinsToIssueFooter(pins));
+  store.setIssuePins(issue.number, pins);
+  await client.chat.postMessage({ channel, thread_ts: threadTs, text: `📌 이슈 #${issue.number} 등록됨${issue.url ? `: ${issue.url}` : ""}` });
+});
+
+app.action("issue_cancel", async ({ ack, body, client }) => {
+  await ack();
+  const b = body as any;
+  const threadTs = b.message?.thread_ts ?? b.message?.ts;
+  await client.chat.postMessage({ channel: b.channel.id, thread_ts: threadTs, text: "이슈 등록을 취소했습니다." });
 });
 
 await app.start();
