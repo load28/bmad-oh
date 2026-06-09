@@ -1,14 +1,15 @@
 import { App } from "@slack/bolt";
 import { loadConfig } from "../config";
 import { openDb, SessionStore } from "../session/db";
-import { GitRepo } from "../git/worktree";
+import { GitRepo, Worktree } from "../git/worktree";
 import { buildAssistant } from "./assistant";
 import { PendingAnswers } from "./interaction";
-import { issueMultiSelectBlocks } from "./blocks";
+import { issueMultiSelectBlocks, approvalBlocks } from "./blocks";
 import { OctokitGitHub } from "../github/client";
 import { buildFollowupContext } from "../orchestrator/followup";
 import { diffSince } from "../git/diff";
 import { buildPrInput } from "../orchestrator/flows";
+import { runThreadTurn } from "../orchestrator/turn";
 
 const cfg = loadConfig();
 const store = new SessionStore(openDb());
@@ -34,6 +35,14 @@ app.action("answer_option", async ({ ack, body, action }) => {
   pending.resolve(threadTs, { answer: label });
 });
 
+app.command("/plan-new", async ({ ack, body, client }) => {
+  await ack();
+  await client.chat.postMessage({
+    channel: (body as any).channel_id,
+    text: "새 기획문서를 만들겠습니다. 어떤 기획인지 설명해 주세요. (BMAD 생성 플로우로 진행합니다)",
+  });
+});
+
 app.command("/plan-issue", async ({ ack, body, client }) => {
   await ack();
   await client.chat.postMessage({
@@ -57,17 +66,33 @@ app.command("/plan-pr", async ({ ack, body, client }) => {
 app.action("issue_select_confirm", async ({ ack, body, client }) => {
   await ack();
   const b = body as any;
+  const threadTs = b.message?.thread_ts ?? b.message?.ts;
+  const channel = b.channel.id;
   const state = b.state?.values ?? {};
   const selected: number[] = Object.values(state)
     .flatMap((blk: any) => Object.values(blk))
     .flatMap((a: any) => (a.selected_options ?? []).map((o: any) => Number(o.value)));
-  const threadTs = b.message?.thread_ts ?? b.message?.ts;
   store.setPrIssues(threadTs, selected);
   const issuesWithPins = selected.map((n) => ({ issueNumber: n, pins: store.getIssuePins(n) }));
   const ctx = await buildFollowupContext(cfg.targetRepoPath, issuesWithPins, diffSince);
   await client.chat.postMessage({
-    channel: b.channel.id, thread_ts: threadTs,
+    channel, thread_ts: threadTs,
     text: ctx.hasChanges ? "기준 이후 문서가 변경되어 최신 버전으로 재검토합니다…" : "선택한 이슈를 검토합니다…",
+  });
+  const prompt = `다음 변경을 BMAD 흐름으로 기획문서에 적용해줘.\n선택된 이슈: ${selected.length ? selected.map((n) => `#${n}`).join(", ") : "(이슈 없이 직접 변경)"}\n\n${ctx.text}`;
+  await runThreadTurn({ store, repo, cfg }, threadTs, prompt, {
+    onText: async (t) => { await client.chat.postMessage({ channel, thread_ts: threadTs, text: t }); },
+    onAsk: async (qs: any) => {
+      const q = qs?.[0]?.question ?? "결정이 필요합니다";
+      await client.chat.postMessage({ channel, thread_ts: threadTs, text: `❓ ${q}\n(스레드에 답해 주세요)` });
+      return {};
+    },
+  });
+  const t = store.getThread(threadTs);
+  const diff = t ? await new Worktree(t.worktreePath, `plan/${threadTs}`, cfg.targetRepoPath).currentDiff() : "";
+  await client.chat.postMessage({
+    channel, thread_ts: threadTs, text: "검토 완료 — 변경 요약",
+    blocks: approvalBlocks(diff || "(작업트리 변경 없음)"),
   });
 });
 
@@ -75,15 +100,22 @@ app.action("pr_approve", async ({ ack, body, client }) => {
   await ack();
   const b = body as any;
   const threadTs = b.message?.thread_ts ?? b.message?.ts;
+  const channel = b.channel.id;
   const t = store.getThread(threadTs);
   if (!t) return;
-  const selected = store.getPrIssues(threadTs);
   const branch = `plan/${threadTs}`;
+  const wt = new Worktree(t.worktreePath, branch, cfg.targetRepoPath);
+  const committed = await wt.commitAllIfAny("기획 변경 반영");
+  if (!committed) {
+    await client.chat.postMessage({ channel, thread_ts: threadTs, text: "반영할 변경이 없어 PR을 만들지 않았습니다." });
+    return;
+  }
   await repo.push(branch);
+  const selected = store.getPrIssues(threadTs);
   const pr = await gh.createPullRequest(
     buildPrInput({ branch, base: "main", selectedIssues: selected, summary: "기획 변경", followupNote: "" }),
   );
-  await client.chat.postMessage({ channel: b.channel.id, thread_ts: threadTs, text: `✅ PR 생성: ${pr.url}` });
+  await client.chat.postMessage({ channel, thread_ts: threadTs, text: `✅ PR 생성: ${pr.url}` });
 });
 
 app.action("pr_reject", async ({ ack, body, client }) => {

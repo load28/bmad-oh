@@ -9,6 +9,18 @@ export class Worktree {
     await $`git -C ${this.path} add -A`.quiet();
     await $`git -C ${this.path} commit -qm ${message}`.quiet();
   }
+  /** 작업트리(HEAD 대비) 변경분 patch. 변경 없으면 빈 문자열. */
+  async currentDiff(): Promise<string> {
+    return (await $`git -C ${this.path} diff HEAD`.text()).trim();
+  }
+  /** 변경이 있으면 add -A + commit 하고 true, 없으면 commit 생략하고 false. */
+  async commitAllIfAny(message: string): Promise<boolean> {
+    await $`git -C ${this.path} add -A`.quiet();
+    const result = await $`git -C ${this.path} diff --cached --quiet`.nothrow();
+    if (result.exitCode === 0) return false; // 변경 없음
+    await $`git -C ${this.path} commit -qm ${message}`.quiet();
+    return true;
+  }
   async push(): Promise<void> {
     await $`git -C ${this.path} push -u origin ${this.branch}`.quiet();
   }

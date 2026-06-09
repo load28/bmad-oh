@@ -59,3 +59,31 @@ test("push는 worktree 브랜치를 origin에 올린다", async () => {
   expect(refs).toContain("plan/push1");
   await wt.remove();
 });
+
+test("commitAllIfAny: 변경이 있으면 커밋하고 true", async () => {
+  const g = new GitRepo(repo);
+  const wt = await g.createWorktree("plan/c1");
+  writeFileSync(join(wt.path, "doc.md"), "changed\n");
+  const committed = await wt.commitAllIfAny("apply");
+  expect(committed).toBe(true);
+  const log = (await $`git -C ${wt.path} log --oneline`.text()).trim();
+  expect(log.split("\n").length).toBe(2);
+  await wt.remove();
+});
+
+test("commitAllIfAny: 변경이 없으면 false", async () => {
+  const g = new GitRepo(repo);
+  const wt = await g.createWorktree("plan/c2");
+  const committed = await wt.commitAllIfAny("noop");
+  expect(committed).toBe(false);
+  await wt.remove();
+});
+
+test("currentDiff: 작업트리 변경분을 반환", async () => {
+  const g = new GitRepo(repo);
+  const wt = await g.createWorktree("plan/c3");
+  writeFileSync(join(wt.path, "doc.md"), "v2\n");
+  const d = await wt.currentDiff();
+  expect(d).toContain("v2");
+  await wt.remove();
+});

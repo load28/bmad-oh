@@ -42,6 +42,7 @@ bun run start                  # Slack 봇 가동 (Socket Mode)
 - `onAsk` 대기 Promise에 타임아웃 없음(응답 없으면 해당 턴이 멈춤).
 - `pr_approve`의 `followupNote`는 현재 빈 값(향후 confirm 단계의 BMAD 편집 결과를 연결 예정).
 - Agent SDK 옵션 객체는 일부 `as any` 캐스트 사용.
+- `/plan-issue`·`/plan-new`는 현재 대화 안내까지만 — 실제 이슈 등록(computePins→gh.createIssue→setIssuePins) 조립은 다음 단계.
 
 ## 구조
 
