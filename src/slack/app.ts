@@ -11,6 +11,7 @@ import { buildFollowupContext } from "../orchestrator/followup";
 import { diffSince } from "../git/diff";
 import { buildPrInput, computePins, pinsToIssueFooter, draftToIssue, globToPathspec } from "../orchestrator/flows";
 import { runThreadTurn } from "../orchestrator/turn";
+import { handleUserTurn } from "./turnHandler";
 
 const cfg = loadConfig();
 const store = new SessionStore(openDb());
@@ -23,6 +24,7 @@ const gh = new OctokitGitHub(cfg.githubToken, owner, repoName);
 const drafts = new Map<string, string>();
 const nextFlow = new Map<string, Flow>();
 const prFollowup = new Map<string, string>();
+const ownedThreads = new Set<string>();
 
 const app = new App({
   token: cfg.slackBotToken,
@@ -42,18 +44,23 @@ app.action("answer_option", async ({ ack, body, action }) => {
 
 app.command("/plan-new", async ({ ack, body, client }) => {
   await ack();
-  await client.chat.postMessage({
+  const r = await client.chat.postMessage({
     channel: (body as any).channel_id,
-    text: "새 기획문서를 만들겠습니다. 어떤 기획인지 설명해 주세요. (BMAD 생성 플로우로 진행합니다)",
+    text: "새 기획을 만들겠습니다. 이 메시지의 쓰레드에 답글로 설명해 주세요.",
   });
+  const root = r.ts as string;
+  nextFlow.set(root, "new");
+  ownedThreads.add(root);
 });
-
 app.command("/plan-issue", async ({ ack, body, client }) => {
   await ack();
-  await client.chat.postMessage({
+  const r = await client.chat.postMessage({
     channel: (body as any).channel_id,
-    text: "변경 요청을 설명해 주세요. 정리되면 이슈로 등록합니다. (BMAD가 충돌·고려사항을 검토하며 되물을 수 있어요)",
+    text: "변경 요청을 정리하겠습니다. 이 메시지의 쓰레드에 답글로 설명해 주세요.",
   });
+  const root = r.ts as string;
+  nextFlow.set(root, "issue");
+  ownedThreads.add(root);
 });
 
 app.command("/plan-issues", async ({ ack, body, client }) => {
@@ -66,6 +73,24 @@ app.command("/plan-pr", async ({ ack, body, client }) => {
   await ack();
   const issues = await gh.listOpenIssues();
   await client.chat.postMessage({ channel: (body as any).channel_id, text: "PR로 만들 이슈 선택", blocks: issueMultiSelectBlocks(issues) });
+});
+
+app.message(async ({ message, say }) => {
+  const m = message as any;
+  if (m.bot_id || m.subtype) return;                       // ignore bot/system messages
+  const threadTs = m.thread_ts;
+  if (!threadTs || !ownedThreads.has(threadTs)) return;    // only our slash-started threads
+  await handleUserTurn(
+    { store, repo, cfg, pending, gh, drafts, nextFlow },
+    {
+      threadTs,
+      text: (m.text ?? "").trim(),
+      say: async (msg) => {
+        const payload = typeof msg === "string" ? { text: msg } : msg;
+        await say({ ...payload, thread_ts: threadTs } as any);
+      },
+    },
+  );
 });
 
 app.action("issue_select_confirm", async ({ ack, body, client }) => {

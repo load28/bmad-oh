@@ -42,21 +42,21 @@ Agent SDK는 OpenRouter의 Anthropic 호환 엔드포인트로 그대로 붙는�
 
 ## 흐름
 
-어시스턴트 패널의 추천 프롬프트(또는 스레드에 `/plan-*` 입력)로 진입한다. 추천 프롬프트는 슬래시 텍스트를 메시지로 보내므로, `userMessage`에서 라우팅된다.
+어시스턴트 패널의 추천 프롬프트(또는 스레드에 `/plan-*` 입력)로 진입하거나, 채널에서 직접 슬래시 커맨드로 진입한다. 두 진입 경로 모두 동일한 `handleUserTurn` 핸들러로 처리된다.
 
-- **신규 기획(`/plan-new`)**: 설명 → BMAD 생성 턴 → 작업트리 diff를 승인 블록으로 제시 → 승인 시 커밋·push·PR(이슈 없음).
-- **이슈(`/plan-issue`)**: 변경 설명 → BMAD 검토 턴 → 요약을 `이슈로 등록/취소` 버튼으로 확인 → 등록 시 모든 기획문서를 현재 HEAD로 핀(`git ls-files`) → GitHub Issue 생성 + 핀 기록.
+- **신규 기획(`/plan-new`)**: 봇이 채널에 쓰레드 루트 메시지를 포스팅 → 사용자가 쓰레드에 설명 입력 → BMAD 생성 턴 → 작업트리 diff를 승인 블록으로 제시 → 승인 시 커밋·push·PR(이슈 없음).
+- **이슈(`/plan-issue`)**: 봇이 채널에 쓰레드 루트 메시지를 포스팅 → 사용자가 쓰레드에 변경 설명 입력 → BMAD 검토 턴 → 요약을 `이슈로 등록/취소` 버튼으로 확인 → 등록 시 모든 기획문서를 현재 HEAD로 핀(`git ls-files`) → GitHub Issue 생성 + 핀 기록.
 - **이슈→PR(`/plan-issues`·`/plan-pr`)**: 열린 이슈 멀티셀렉트 → 선택 이슈의 핀 대비 버전 팔로업(변경분이 있으면 재검토) → BMAD 적용 턴 → 승인 블록 → 승인 시 커밋·push·PR(선택 이슈 `Closes #n`, 본문에 버전 팔로업 노트 포함).
 - 변경은 항상 worktree에서 작업 → 승인 게이트 → PR. 직접 커밋/푸시는 권한 게이트로 차단.
 - BMAD가 충돌·공동수정·추가고려를 검토하고, 결정이 필요하면 Slack 버튼/스레드로 되묻는다.
+- 채널 슬래시 커맨드(`/plan-new`·`/plan-issue`)가 동작하려면 봇이 해당 채널에 있고 `message.channels` 이벤트를 구독해야 한다.
 
 ## 알려진 제한 (MVP)
 
 - 권한 구분 없음(누구나 이슈·PR).
 - worktree 자동 정리 없음(`Worktree.remove` 존재하나 미호출).
 - `onAsk` 대기 Promise에 타임아웃 없음(응답 없으면 해당 턴이 멈춤).
-- 세션/초안 상태(`drafts`/`nextFlow`/`prFollowup`)는 인메모리 Map — 재시작 시 소실, 무한 증가(스레드 키 비eviction).
-- 채널에서 실제 슬래시 커맨드로 `/plan-*`를 치면 안내만 — 흐름 라우팅은 어시스턴트 패널 스레드 입력 기준.
+- 세션/초안 상태(`drafts`/`nextFlow`/`prFollowup`/`ownedThreads`)는 인메모리 Map/Set — 재시작 시 소실, 무한 증가(스레드 키 비eviction).
 - Agent SDK 옵션 객체는 일부 `as any` 캐스트 사용.
 - 라이브 미검증: 실제 Slack 앱/`ANTHROPIC_API_KEY`/Octokit 경로는 토큰·BMAD 설치 레포가 있어야 첫 구동 확인 가능.
 

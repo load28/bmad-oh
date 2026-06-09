@@ -1,0 +1,55 @@
+display_information:
+  name: BMAD Planner
+  description: BMAD method 기획문서 오케스트레이터 (대화 -> GitHub Issue/PR)
+  background_color: "#2c2d30"
+
+features:
+  bot_user:
+    display_name: bmad-planner
+    always_online: true
+  # Assistant(Agents & AI Apps) 패널을 켜는 부분
+  assistant_view:
+    assistant_description: "기획문서를 대화로 만들고 GitHub Issue/PR로 반영합니다"
+    suggested_prompts:
+      - title: "기획문서 목록"
+        message: "기획문서 목록을 알려줘"
+      - title: "새 기획 만들기"
+        message: "새 기획문서를 만들고 싶어"
+  # 어시스턴트 DM 스레드를 쓰려면 messages 탭이 필요
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  slash_commands:
+    - command: /plan-new
+      description: 신규 기획문서 생성
+      should_escape: false
+    - command: /plan-issue
+      description: 변경 요청을 이슈로 등록
+      should_escape: false
+    - command: /plan-issues
+      description: 열린 이슈 목록 보기
+      should_escape: false
+    - command: /plan-pr
+      description: 이슈 선택 후 PR 생성
+      should_escape: false
+
+oauth_config:
+  scopes:
+    bot:
+      - assistant:write
+      - chat:write
+      - commands
+      - im:history
+
+settings:
+  event_subscriptions:
+    bot_events:
+      - assistant_thread_started
+      - assistant_thread_context_changed
+      - message.im
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false
