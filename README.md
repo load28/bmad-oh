@@ -1,11 +1,11 @@
 # bmad-slack-orchestrator
 
-Slack Assistant 패널에서 대화로, 대상 레포의 실제 BMAD method 스킬을 Claude Agent SDK로 구동해
+Slack Assistant 패널에서 대화로, 대상 레포의 실제 BMAD method 스킬을 로컬 Claude Code CLI(stream-json)로 구동해
 기획문서를 생성·수정하고 GitHub Issue/PR로만 반영하는 오케스트레이터.
 
 ## 아키텍처
 
-Slack(Bolt, Socket Mode, Assistant 패널 + Block Kit) ↔ 오케스트레이터(Bun/TS: git worktree·diff·Octokit·SQLite·Agent SDK 구동) ↔ BMAD(대상 레포의 `.claude/skills/bmad-*`, 그대로 호출).
+Slack(Bolt, Socket Mode, Assistant 패널 + Block Kit) ↔ 오케스트레이터(Bun/TS: git worktree·diff·Octokit·SQLite·로컬 `claude` CLI spawn) ↔ BMAD(대상 레포의 `.claude/skills/bmad-*`, 그대로 호출).
 오케스트레이터는 BMAD 로직을 재구현하지 않고, 시스템 프롬프트로 "언제 무엇을" 호출할지만 지휘한다.
 
 ## 사전 준비
@@ -16,28 +16,29 @@ Slack(Bolt, Socket Mode, Assistant 패널 + Block Kit) ↔ 오케스트레이터
    - Socket Mode 활성 (App-Level Token `xapp-`)
    - 슬래시 커맨드 등록: `/plan-new`, `/plan-issue`, `/plan-issues`, `/plan-pr`
    - Bot 권한(scopes): `assistant:write`, `chat:write`, `commands`, `im:history`
-3. `.env`의 키 이름을 참고해 `.env.local`에 실제 값 채우기(gitignored):
-   `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `ANTHROPIC_API_KEY`, `GITHUB_TOKEN`, `TARGET_REPO_PATH`, `TARGET_REPO_SLUG`, `PLANNING_GLOB`(선택)
+3. 로컬에 Claude Code CLI 설치 + 로그인(`claude` 명령이 PATH에 있어야 함; 경로가 다르면 `CLAUDE_CODE_PATH`로 지정)
+4. `.env`의 키 이름을 참고해 `.env.local`에 실제 값 채우기(gitignored):
+   `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_SIGNING_SECRET`, `GITHUB_TOKEN`, `TARGET_REPO_PATH`, `TARGET_REPO_SLUG`, `PLANNING_GLOB`(선택), `ANTHROPIC_API_KEY`(선택 — 비우면 로컬 claude 로그인 자격증명 사용)
 
 ## 실행
 
 ```bash
 bun install
 bun test                       # 단위/통합 테스트
-bun run smoke:agent "기획문서 목록을 알려줘"   # Agent SDK 라이브 스모크 (ANTHROPIC_API_KEY + TARGET_REPO_PATH 필요)
+bun run smoke:agent "기획문서 목록을 알려줘"   # 로컬 claude CLI 라이브 스모크 (claude 로그인 + TARGET_REPO_PATH 필요)
 bun run start                  # Slack 봇 가동 (Socket Mode)
 ```
 
 ## OpenRouter로 모델 라우팅
 
-Agent SDK는 OpenRouter의 Anthropic 호환 엔드포인트로 그대로 붙는다(프록시 불필요).
+claude CLI는 OpenRouter의 Anthropic 호환 엔드포인트로 그대로 붙는다(프록시 불필요).
 .env.local에 아래를 설정하면 OpenRouter 경유로 동작한다:
 
 - `ANTHROPIC_BASE_URL=https://openrouter.ai/api`
 - `ANTHROPIC_API_KEY=<OpenRouter API 키>` (OpenRouter bearer 토큰으로 전달됨; 코드가 ANTHROPIC_AUTH_TOKEN으로 매핑)
 - `MODEL=anthropic/claude-opus-4.8`
 
-비워두면 기존처럼 Anthropic 직결(`MODEL` 기본값 `claude-opus-4-8`)로 동작한다.
+비워두면 로컬 claude 로그인 자격증명으로 Anthropic 직결(`MODEL` 기본값 `claude-opus-4-8`) 동작한다.
 이전에 Anthropic 계정으로 Claude Code 로그인 이력이 있으면 OpenRouter 사용 시 캐시 세션 충돌이 날 수 있다.
 
 ## 흐름
@@ -57,8 +58,8 @@ Agent SDK는 OpenRouter의 Anthropic 호환 엔드포인트로 그대로 붙는�
 - worktree 자동 정리 없음(`Worktree.remove` 존재하나 미호출).
 - `onAsk` 대기 Promise에 타임아웃 없음(응답 없으면 해당 턴이 멈춤).
 - 세션/초안 상태(`drafts`/`nextFlow`/`prFollowup`/`ownedThreads`)는 인메모리 Map/Set — 재시작 시 소실, 무한 증가(스레드 키 비eviction).
-- Agent SDK 옵션 객체는 일부 `as any` 캐스트 사용.
-- 라이브 미검증: 실제 Slack 앱/`ANTHROPIC_API_KEY`/Octokit 경로는 토큰·BMAD 설치 레포가 있어야 첫 구동 확인 가능.
+- stream-json 메시지 파싱은 `any` 기반(CLI 출력 스키마에 대한 타입 정의 없음).
+- 라이브 미검증: 실제 Slack 앱/Octokit 경로는 토큰·BMAD 설치 레포가 있어야 첫 구동 확인 가능.
 
 ## 구조
 
