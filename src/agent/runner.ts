@@ -31,6 +31,12 @@ export async function runTurn(opts: {
   let finalText = "";
 
   const env: Record<string, string | undefined> = { ...process.env };
+  // 에이전트가 commit/push/PR을 직접 하지 않으므로(permissions.ts에서 차단)
+  // 시크릿이 에이전트 프로세스로 새어 나가지 않게 제거한다.
+  delete env.GITHUB_TOKEN;
+  delete env.SLACK_BOT_TOKEN;
+  delete env.SLACK_APP_TOKEN;
+  delete env.SLACK_SIGNING_SECRET;
   if (opts.baseUrl) {
     env.ANTHROPIC_BASE_URL = opts.baseUrl;
     env.ANTHROPIC_AUTH_TOKEN = opts.apiKey;

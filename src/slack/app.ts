@@ -12,6 +12,7 @@ import { diffSince } from "../git/diff";
 import { buildPrInput, computePins, pinsToIssueFooter, draftToIssue, globToPathspec } from "../orchestrator/flows";
 import { runThreadTurn } from "../orchestrator/turn";
 import { handleUserTurn } from "./turnHandler";
+import { mdToMrkdwn } from "./markdown";
 
 const cfg = loadConfig();
 const store = new SessionStore(openDb());
@@ -25,6 +26,8 @@ const drafts = new Map<string, string>();
 const nextFlow = new Map<string, Flow>();
 const prFollowup = new Map<string, string>();
 const ownedThreads = new Set<string>();
+const turnQueue = new Map<string, string[]>();
+const statusMsgs = new Map<string, { channel: string; ts: string }>();
 
 const app = new App({
   token: cfg.slackBotToken,
@@ -33,13 +36,24 @@ const app = new App({
   socketMode: true,
 });
 
-app.assistant(buildAssistant({ store, repo, cfg, pending, gh, drafts, nextFlow }));
+app.assistant(buildAssistant({ store, repo, cfg, pending, gh, drafts, nextFlow, turnQueue }));
 
-app.action("answer_option", async ({ ack, body, action }) => {
+app.action(/^answer_option_\d+$/, async ({ ack, body, action }) => {
   await ack();
   const threadTs = (body as any).message?.thread_ts ?? (body as any).message?.ts;
   const label = (action as any).text?.text ?? (action as any).value;
   pending.resolve(threadTs, { answer: label });
+});
+
+app.action("answer_multi_select", async ({ ack }) => { await ack(); }); // 선택 변경은 상태만 유지
+app.action("answer_multi_confirm", async ({ ack, body }) => {
+  await ack();
+  const b = body as any;
+  const threadTs = b.message?.thread_ts ?? b.message?.ts;
+  const selected: string[] = Object.values(b.state?.values ?? {})
+    .flatMap((blk: any) => Object.values(blk))
+    .flatMap((a: any) => (a.selected_options ?? []).map((o: any) => String(o.value)));
+  pending.resolve(threadTs, { answer: selected.join(", ") });
 });
 
 app.command("/plan-new", async ({ ack, body, client }) => {
@@ -75,13 +89,13 @@ app.command("/plan-pr", async ({ ack, body, client }) => {
   await client.chat.postMessage({ channel: (body as any).channel_id, text: "PR로 만들 이슈 선택", blocks: issueMultiSelectBlocks(issues) });
 });
 
-app.message(async ({ message, say }) => {
+app.message(async ({ message, say, client }) => {
   const m = message as any;
   if (m.bot_id || m.subtype) return;                       // ignore bot/system messages
   const threadTs = m.thread_ts;
   if (!threadTs || !ownedThreads.has(threadTs)) return;    // only our slash-started threads
   await handleUserTurn(
-    { store, repo, cfg, pending, gh, drafts, nextFlow },
+    { store, repo, cfg, pending, gh, drafts, nextFlow, turnQueue },
     {
       threadTs,
       text: (m.text ?? "").trim(),
@@ -89,9 +103,22 @@ app.message(async ({ message, say }) => {
         const payload = typeof msg === "string" ? { text: msg } : msg;
         await say({ ...payload, thread_ts: threadTs } as any);
       },
+      // 채널 스레드에는 네이티브 상태 표시가 없어 ⏳ 메시지를 올렸다가 끝나면 지운다.
+      setStatus: async (s) => {
+        const cur = statusMsgs.get(threadTs);
+        if (s && !cur) {
+          const r = await client.chat.postMessage({ channel: m.channel, thread_ts: threadTs, text: `⏳ ${s}` });
+          statusMsgs.set(threadTs, { channel: m.channel, ts: r.ts as string });
+        } else if (!s && cur) {
+          statusMsgs.delete(threadTs);
+          await client.chat.delete({ channel: cur.channel, ts: cur.ts }).catch(() => {});
+        }
+      },
     },
   );
 });
+
+app.action("issue_multi_select", async ({ ack }) => { await ack(); }); // 선택 변경은 상태만 유지
 
 app.action("issue_select_confirm", async ({ ack, body, client }) => {
   await ack();
@@ -112,7 +139,7 @@ app.action("issue_select_confirm", async ({ ack, body, client }) => {
   });
   const prompt = `다음 변경을 BMAD 흐름으로 기획문서에 적용해줘.\n선택된 이슈: ${selected.length ? selected.map((n) => `#${n}`).join(", ") : "(이슈 없이 직접 변경)"}\n\n${ctx.text}`;
   await runThreadTurn({ store, repo, cfg }, threadTs, prompt, {
-    onText: async (t) => { await client.chat.postMessage({ channel, thread_ts: threadTs, text: t }); },
+    onText: async (t) => { await client.chat.postMessage({ channel, thread_ts: threadTs, text: mdToMrkdwn(t) }); },
     onAsk: async (qs: any) => {
       const q = qs?.[0]?.question ?? "결정이 필요합니다";
       await client.chat.postMessage({ channel, thread_ts: threadTs, text: `❓ ${q}\n(스레드에 답해 주세요)` });

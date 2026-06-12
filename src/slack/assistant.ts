@@ -1,20 +1,7 @@
 import { Assistant } from "@slack/bolt";
-import type { SessionStore, Flow } from "../session/db";
-import type { GitRepo } from "../git/worktree";
-import type { Config } from "../config";
-import type { PendingAnswers } from "./interaction";
-import type { GitHubPort } from "../github/client";
-import { handleUserTurn } from "./turnHandler";
+import { handleUserTurn, type TurnDeps } from "./turnHandler";
 
-export function buildAssistant(deps: {
-  store: SessionStore;
-  repo: GitRepo;
-  cfg: Config;
-  pending: PendingAnswers;
-  gh: GitHubPort;
-  drafts: Map<string, string>;
-  nextFlow: Map<string, Flow>;
-}) {
+export function buildAssistant(deps: TurnDeps) {
   return new Assistant({
     threadStarted: async ({ saveThreadContext, setSuggestedPrompts }) => {
       await saveThreadContext();

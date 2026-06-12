@@ -46,13 +46,35 @@ export function issueDraftBlocks() {
   ];
 }
 
+export function multiSelectQuestionBlocks(question: string, options: QuestionOption[]) {
+  return [
+    { type: "section", text: { type: "mrkdwn", text: `*${question}*` } },
+    {
+      type: "actions",
+      elements: [{
+        type: "multi_static_select",
+        action_id: "answer_multi_select",
+        placeholder: { type: "plain_text", text: "선택 (여러 개 가능)" },
+        options: options.map((o) => ({
+          text: { type: "plain_text", text: o.label.slice(0, 75) },
+          value: o.value.slice(0, 150),
+        })),
+      }, {
+        type: "button", action_id: "answer_multi_confirm",
+        text: { type: "plain_text", text: "선택 완료" }, style: "primary",
+      }],
+    },
+  ];
+}
+
 export function questionBlocks(question: string, options: QuestionOption[]) {
   return [
     { type: "section", text: { type: "mrkdwn", text: `*${question}*` } },
     {
       type: "actions",
-      elements: options.map((o) => ({
-        type: "button", action_id: "answer_option", value: o.value,
+      // Slack은 한 메시지 안에서 action_id 중복을 거부하므로(invalid_blocks) 인덱스로 구분한다.
+      elements: options.map((o, i) => ({
+        type: "button", action_id: `answer_option_${i}`, value: o.value,
         text: { type: "plain_text", text: o.label.slice(0, 75) },
       })),
     },
